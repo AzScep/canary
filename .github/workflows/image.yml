@@ -1,0 +1,71 @@
+name: Build the shippable image
+
+# On a push to main: test, build and smoke the image, and only then push it as `sha-<commit>` and
+# `main`. The server deploys nothing but those tags, so a tag means the commit is ready to ship
+# (AzScep/deployment-script, docs/adr/0014-one-command-ship.md).
+on:
+  push:
+    branches: [main]
+
+# The dashboard finds a commit's build by the sha in this title.
+run-name: Image for ${{ github.sha }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/azscep/canary
+    steps:
+      - name: Check out the merged commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up the supported Node runtime
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Run the server and smoke tests
+        run: npm test
+
+      - name: Build the image
+        run: |
+          docker build --pull \
+            --label org.opencontainers.image.source=https://github.com/AzScep/canary \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --tag "$IMAGE:sha-$GITHUB_SHA" .
+
+      - name: Smoke the image with and without its config
+        run: |
+          scripts/smoke-container.sh "$IMAGE:sha-$GITHUB_SHA"
+          scripts/smoke-container.sh "$IMAGE:sha-$GITHUB_SHA" --without-config
+
+      - name: Push the image as shippable
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin
+          docker push "$IMAGE:sha-$GITHUB_SHA"
+          # Re-running an old build must not move `main` back; the newest commit's own run tags it.
+          newest=$(git ls-remote https://github.com/AzScep/canary.git refs/heads/main | cut -f1)
+          if [[ "$newest" == "$GITHUB_SHA" ]]; then
+            docker tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:main"
+            docker push "$IMAGE:main"
+          else
+            echo "main is at $newest now, so only the commit's own tag was pushed"
+          fi
+          docker logout ghcr.io

@@ -12,13 +12,13 @@ Its feature map is in [features/](features/README.md); the smoke gate `smoke/smo
 
 - From source: `CANARY_GREETING='Hello' CANARY_SECRET=anything PORT=8080 npm start`, then open `http://127.0.0.1:8080`.
 - As the image: `docker build -t canary:local .`, then `scripts/smoke-container.sh canary:local`.
-- Against a deployed canary: `SMOKE_BASE_URL=https://<host> SMOKE_ENVIRONMENT=production SMOKE_IMAGE=<image> node smoke/smoke.mjs`.
+- Against a deployed canary: `SMOKE_BASE_URL=https://<host> SMOKE_ENVIRONMENT=production node smoke/smoke.mjs`.
 
 ## Helpers
 
-- `smoke/smoke.mjs` - the deterministic smoke gate; the only thing the platform runs against production.
-- `scripts/smoke-container.sh <image> [--without-config]` - runs the gate against an image in the platform's pinned runner; with `--without-config` it passes only when the gate fails.
-- `npm test` - server, smoke suite, evidence, and pin tests.
+- `smoke/smoke.mjs` - the deterministic smoke check; each deploy runs it inside the new container.
+- `scripts/smoke-container.sh <image> [--without-config]` - runs the smoke inside a container of the image, as a deploy does; with `--without-config` it passes only when the smoke fails both config checks.
+- `npm test` - server, smoke and pin tests.
 
 ## Rules
 

@@ -1,8 +1,7 @@
 // The canary's smoke gate, compiled from the feature map in .claude/skills/verify/features/.
-// The platform runs it as `node smoke/smoke.mjs` with only built-in modules and three variables:
+// Each deploy runs it inside the running container, with only built-in modules and two variables:
 //   SMOKE_BASE_URL     the canary's URL (http or https)
 //   SMOKE_ENVIRONMENT  ci or production
-//   SMOKE_IMAGE        the image digest under test, printed for the run log
 // It exits 0 only when every check passed, 1 when a check failed, and 2 on a usage error.
 // SMOKE_READY_TIMEOUT_MS (default 60000) shortens the wait for the canary in this repo's tests;
 // the platform never sets it.
@@ -20,7 +19,6 @@ function usage(message) {
 
 const baseUrl = process.env.SMOKE_BASE_URL ?? '';
 const environment = process.env.SMOKE_ENVIRONMENT ?? '';
-const image = process.env.SMOKE_IMAGE || 'unknown';
 let base;
 try {
   base = new URL(baseUrl);
@@ -72,7 +70,7 @@ async function waitUntilReachable() {
   return false;
 }
 
-console.log(`canary smoke (${environment}) against ${base.origin}, image ${image}`);
+console.log(`canary smoke (${environment}) against ${base.origin}`);
 
 const switches = readSwitches();
 if (switches === null) {
