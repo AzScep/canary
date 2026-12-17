@@ -1,7 +1,7 @@
 name: CI
 
-# The smoke gate on every pull request: the unit and smoke-suite tests, then the built image
-# smoked the way the platform's production smoke runs the suite, with and without config.
+# On every pull request: the unit and smoke tests, then the built image smoked the way a deploy
+# does it, with and without config.
 on:
   pull_request:
   workflow_dispatch:
@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Run the server, smoke suite, and evidence tests
+      - name: Run the server and smoke tests
         run: npm test
 
   smoke:
@@ -43,8 +43,8 @@ jobs:
       - name: Build the image
         run: docker build --pull --tag canary:ci .
 
-      - name: Run the smoke gate against the image with its setting and secret
+      - name: Smoke the image with its setting and secret
         run: scripts/smoke-container.sh canary:ci
 
-      - name: Prove the smoke gate fails without the setting and secret
+      - name: Prove the smoke fails without the setting and secret
         run: scripts/smoke-container.sh canary:ci --without-config

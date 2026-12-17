@@ -1,7 +1,7 @@
 # Canary
 
-The platform's permanent test app.
-It is one web container with one setting and one secret, deployed through the light release path of [AzScep/deployment-script](https://github.com/AzScep/deployment-script) so that any platform change can redeploy it to prove the path still works.
+The platform's permanent test app: one small web container with one setting and one secret.
+It is deployed the same way as every other app, by [AzScep/deployment-script](https://github.com/AzScep/deployment-script), so shipping it proves the deploy path works without touching a real app.
 
 ## What it does
 
@@ -9,47 +9,35 @@ It is one web container with one setting and one secret, deployed through the li
 - `/status.json` reports the same as JSON; the secret appears only as `present: true` or `false`, never by value.
 - `/healthz` answers `ok` while the process serves, with or without config.
 
-The canary starts without config on purpose, so a missing setting or secret fails the smoke gate's checks instead of looking like an outage.
+The canary starts without config on purpose, so a missing setting or secret fails the smoke check instead of looking like an outage.
 
-## Smoke gate
+## Shipping it
 
-`smoke/smoke.mjs` is the smoke gate, compiled from the feature map in [.claude/skills/verify/features/](.claude/skills/verify/features/README.md).
-It follows the platform's suite contract: a Node 22 script with only built-in modules, run as `node smoke/smoke.mjs` with `SMOKE_BASE_URL`, `SMOKE_ENVIRONMENT` (`ci` or `production`), and `SMOKE_IMAGE`, exiting 0 only when every check passed.
-It fails when the setting or the secret is missing, so config delivery is exercised on every deploy.
+1. Merge to `main`.
+   `.github/workflows/image.yml` tests and smokes the image, then pushes it as `sha-<commit>` and `main`.
+2. Press **Deploy** on [deploy.azhar.lol](https://deploy.azhar.lol), or run `./ship canary` in deployment-script.
 
-### Failing production smoke on purpose
+How it runs on the server is in `apps/canary/` in deployment-script.
+Its setting and secret are only on the server, in `/etc/platform/apps/canary.env`.
+The image is public and holds nothing private.
 
-`smoke/switches.json` holds one switch, `failProductionSmoke`.
-With it set to `true`, the gate still passes in CI but fails in production, so the release is accepted, deployed, and then rolled back automatically.
-To exercise automatic rollback:
+## The smoke check
 
-1. Merge a change that sets `"failProductionSmoke": true`.
-2. Watch the platform deploy it, fail its production smoke, mark it bad, and roll back to the newest good release.
-3. Merge a change that sets it back to `false`; that release deploys normally.
+`smoke/smoke.mjs` is in the image, and each deploy runs it inside the new container before visitors see it.
+It fails when the setting or the secret is missing.
+Its checks come from the feature map in [.claude/skills/verify/features/](.claude/skills/verify/features/README.md).
 
-The production smoke runs the suite from each release's own commit, so the rollback target's smoke is unaffected by the switch.
+### Failing a deploy on purpose
 
-## Release path
+With `failProductionSmoke` set to `true` in `smoke/switches.json`, the smoke still passes in CI but fails in production, so the server deploys the release and then undoes it.
+To see an automatic rollback:
 
-- `.github/workflows/ci.yml` runs on every pull request: `npm test`, then the built image smoked with its config and again without it, where the gate must reach the canary and fail both config checks.
-  `scripts/smoke-container.sh` mirrors the platform's production smoke invocation (read-only, non-root, only the smoke variables); its pinned runner is this repository's own Node base image until the platform publishes its runner digest.
-- `.github/workflows/release.yml` runs on every push to `main`: it pushes `ghcr.io/azscep/canary`, reruns the smoke gate against the exact pushed digest, and uploads the `release-evidence` artifact holding only `release-evidence.json` (`app-release-evidence.v1`).
-- `.github/workflows/notify-intake.yml` runs when that release run has completed successfully and sends `repository_dispatch` type `app-release.v1` with `{"app": "canary", "runId": "<run id>"}` to `AzScep/deployment-script`, whose intake reads the run and its evidence back from this repository.
-
-The platform's side, including how the canary is deployed and configured, lives in `canary/` in `AzScep/deployment-script`.
-
-## One-time setup
-
-- Install the platform's Release App on this repository, so intake can read runs and artifacts (actions and contents, read only).
-- Create the Actions environment `intake-dispatch` with a deployment branch rule allowing only `main`, and add `INTAKE_DISPATCH_TOKEN` to it as an environment secret.
-  Branch rules on environments need this repository to be public (or a paid plan); the canary holds nothing private, so public is the intended setting.
-- `INTAKE_DISPATCH_TOKEN` is a fine-grained personal access token whose only repository is `AzScep/deployment-script`, with Contents read and write, which GitHub requires for a repository dispatch.
-  It is deliberately not the Release App, so it cannot write records the apply workflow trusts.
-  It can still push to `AzScep/deployment-script`, including `main`, which that repository cannot protect on its current plan, and workflows on `main` hold the Komodo deploy key; treat it as a production credential, give it a short expiry, and revoke it if this repository's secrets may have leaked.
-- The `canary` package on ghcr.io is public, so the server pulls it without a registry credential.
+1. Merge a change that sets `"failProductionSmoke": true`, and ship it.
+2. The deploy fails its smoke check, and the server puts the previous release back.
+3. Merge a change that sets it back to `false`.
 
 ## Development
 
-- `npm test` runs the server, smoke suite, evidence, and pin tests.
+- `npm test` runs the server, smoke and pin tests.
 - `CANARY_GREETING='Hello' CANARY_SECRET=anything npm start` serves on port 8080.
-- `docker build -t canary:local . && scripts/smoke-container.sh canary:local` smokes the image the way the platform does.
+- `docker build -t canary:local . && scripts/smoke-container.sh canary:local` smokes the image the way a deploy does.

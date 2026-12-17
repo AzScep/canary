@@ -5,6 +5,8 @@ ENV NODE_ENV=production PORT=8080
 WORKDIR /app
 COPY package.json ./
 COPY src ./src
+# The server runs the smoke check inside the running container.
+COPY smoke ./smoke
 
 USER node
 EXPOSE 8080
